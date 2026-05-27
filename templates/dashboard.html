@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% set active = "dashboard" %}
+{% block title %}Dashboard{% endblock %}
+{% block topbar_title %}Dashboard{% endblock %}
+
+{% block content %}
+
+<!-- ══ ENCABEZADO ══ -->
+<div class="page-header">
+  <div>
+    <h1 class="page-title">¡Hola, {{ user }}!</h1>
+    <p class="page-sub">Resumen general de TicketApp</p>
+  </div>
+</div>
+
+<!-- ══ TARJETAS DE RESUMEN ══ -->
+<div class="stats-grid" id="stats-grid">
+  <!-- Se llenan con JS -->
+  <div class="stat-card skeleton"></div>
+  <div class="stat-card skeleton"></div>
+  <div class="stat-card skeleton"></div>
+  <div class="stat-card skeleton"></div>
+</div>
+
+<!-- ══ FILA DE GRÁFICAS ══ -->
+<div class="charts-row">
+
+  <!-- Gráfica de barras: ingresos por mes -->
+  <div class="card chart-card">
+    <div class="card-header">
+      <div class="card-title">Ingresos por mes</div>
+      <span class="card-badge">Últimos 6 meses</span>
+    </div>
+    <div id="chart-ingresos" class="bar-chart-wrap">
+      <div class="chart-empty">Cargando...</div>
+    </div>
+  </div>
+
+  <!-- Gráfica de dona: tickets por categoría -->
+  <div class="card chart-card chart-card--sm">
+    <div class="card-header">
+      <div class="card-title">Tickets por categoría</div>
+    </div>
+    <div id="chart-categorias" class="donut-wrap">
+      <div class="chart-empty">Cargando...</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ══ TABLAS INFERIORES ══ -->
+<div class="tables-row">
+
+  <!-- Próximos eventos -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Próximos eventos</div>
+      <a href="/eventos" class="card-link">Ver todos →</a>
+    </div>
+    <table class="data-table" id="tbl-eventos">
+      <thead>
+        <tr>
+          <th>Evento</th>
+          <th>Fecha</th>
+          <th>Sede</th>
+          <th>Disponibles</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-eventos">
+        <tr><td colspan="4" class="tbl-loading">Cargando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Órdenes recientes -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Órdenes recientes</div>
+      <a href="/ordenes" class="card-link">Ver todas →</a>
+    </div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Usuario</th>
+          <th>Total</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-ordenes">
+        <tr><td colspan="4" class="tbl-loading">Cargando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* =============================================================
+   dashboard.js — lógica del panel principal
+   Carga stats de /api/dashboard/stats y las renderiza.
+============================================================= */
+
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const res  = await fetch('/api/dashboard/stats');
+    const data = await res.json();
+    renderStats(data.totales);
+    renderBarChart(data.ingresos_por_mes);
+    renderDonut(data.tickets_por_categoria);
+    renderTablaEventos(data.eventos_proximos);
+    renderTablaOrdenes(data.ordenes_recientes);
+  } catch (err) {
+    console.error('Error cargando stats:', err);
+  }
+});
+
+/* ── Tarjetas numéricas ────────────────────────────────────── */
+function renderStats(t) {
+  const grid = document.getElementById('stats-grid');
+  const cards = [
+    { icon: 'ti-calendar-event', label: 'Eventos',   val: t.eventos,                       color: 'coral' },
+    { icon: 'ti-users',          label: 'Usuarios',   val: t.usuarios,                      color: 'blue'  },
+    { icon: 'ti-receipt',        label: 'Órdenes',    val: t.ordenes,                       color: 'green' },
+    { icon: 'ti-currency-peso',  label: 'Ingresos',   val: '$' + t.ingresos.toLocaleString('es-MX'), color: 'gold'  },
+  ];
+
+  grid.innerHTML = cards.map(c => `
+    <div class="stat-card">
+      <div class="stat-icon stat-icon--${c.color}"><i class="ti ${c.icon}"></i></div>
+      <div class="stat-body">
+        <div class="stat-value">${c.val}</div>
+        <div class="stat-label">${c.label}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+/* ── Gráfica de barras (ingresos por mes) — SVG puro ──────── */
+function renderBarChart(data) {
+  const wrap = document.getElementById('chart-ingresos');
+  if (!data || data.length === 0) {
+    wrap.innerHTML = '<div class="chart-empty">Sin datos aún</div>';
+    return;
+  }
+
+  const W = 480, H = 180, PAD = 40, BAR_W = 40;
+  const max = Math.max(...data.map(d => d.total), 1);
+  const step = (W - PAD * 2) / data.length;
+
+  const bars = data.map((d, i) => {
+    const barH  = Math.max(4, (d.total / max) * (H - PAD));
+    const x     = PAD + i * step + step / 2 - BAR_W / 2;
+    const y     = H - PAD - barH;
+    const label = '$' + (d.total / 1000).toFixed(1) + 'k';
+    return `
+      <rect x="${x}" y="${y}" width="${BAR_W}" height="${barH}"
+            rx="4" fill="var(--coral)" opacity=".85"/>
+      <text x="${x + BAR_W/2}" y="${y - 5}" text-anchor="middle"
+            font-size="9" fill="var(--text3)">${label}</text>
+      <text x="${x + BAR_W/2}" y="${H - 6}" text-anchor="middle"
+            font-size="9" fill="var(--text3)">${d.mes}</text>
+    `;
+  }).join('');
+
+  wrap.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg">
+      <line x1="${PAD}" y1="${H-PAD}" x2="${W-PAD}" y2="${H-PAD}"
+            stroke="var(--border2)" stroke-width="1"/>
+      ${bars}
+    </svg>`;
+}
+
+/* ── Gráfica de dona (tickets por categoría) — SVG puro ───── */
+function renderDonut(data) {
+  const wrap = document.getElementById('chart-categorias');
+  const total = data.reduce((s, d) => s + d.total, 0);
+
+  if (total === 0) {
+    wrap.innerHTML = '<div class="chart-empty">Sin ventas aún</div>';
+    return;
+  }
+
+  const COLORS = ['#D85A30','#185FA5','#3B6D11','#7F77DD','#BA7517','#555'];
+  const R = 60, CX = 80, CY = 80;
+  let angle = -Math.PI / 2;  // Empezamos desde arriba
+
+  const slices = data.map((d, i) => {
+    if (d.total === 0) return '';
+    const frac  = d.total / total;
+    const sweep = frac * 2 * Math.PI;
+    const x1 = CX + R * Math.cos(angle);
+    const y1 = CY + R * Math.sin(angle);
+    angle += sweep;
+    const x2 = CX + R * Math.cos(angle);
+    const y2 = CY + R * Math.sin(angle);
+    const large = sweep > Math.PI ? 1 : 0;
+    return `<path d="M${CX},${CY} L${x1},${y1} A${R},${R} 0 ${large},1 ${x2},${y2} Z"
+                  fill="${COLORS[i % COLORS.length]}" opacity=".9"/>`;
+  }).join('');
+
+  // Círculo interior (efecto dona)
+  const legend = data.map((d, i) => `
+    <div class="legend-item">
+      <span class="legend-dot" style="background:${COLORS[i % COLORS.length]}"></span>
+      ${d.categoria} <span class="legend-pct">${d.total}</span>
+    </div>
+  `).join('');
+
+  wrap.innerHTML = `
+    <div class="donut-inner">
+      <svg viewBox="0 0 160 160" width="130">
+        ${slices}
+        <circle cx="${CX}" cy="${CY}" r="34" fill="var(--surface)"/>
+        <text x="${CX}" y="${CY+5}" text-anchor="middle"
+              font-size="14" font-weight="700" fill="var(--text)">${total}</text>
+      </svg>
+      <div class="donut-legend">${legend}</div>
+    </div>`;
+}
+
+/* ── Tabla: próximos eventos ──────────────────────────────── */
+function renderTablaEventos(eventos) {
+  const tbody = document.getElementById('tbody-eventos');
+  if (!eventos.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="tbl-empty">Sin eventos próximos</td></tr>';
+    return;
+  }
+  tbody.innerHTML = eventos.map(ev => `
+    <tr>
+      <td><span class="tbl-name">${ev.title}</span></td>
+      <td>${formatDate(ev.date)}</td>
+      <td class="tbl-muted">${ev.venue}</td>
+      <td><span class="badge badge--green">${ev.disponibles} disp.</span></td>
+    </tr>
+  `).join('');
+}
+
+/* ── Tabla: órdenes recientes ─────────────────────────────── */
+function renderTablaOrdenes(ordenes) {
+  const tbody = document.getElementById('tbody-ordenes');
+  if (!ordenes.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="tbl-empty">Sin órdenes</td></tr>';
+    return;
+  }
+  tbody.innerHTML = ordenes.map(o => `
+    <tr>
+      <td class="tbl-muted">#${o.id}</td>
+      <td><span class="tbl-name">${o.usuario}</span></td>
+      <td>$${o.total.toLocaleString('es-MX')}</td>
+      <td>${statusBadge(o.status)}</td>
+    </tr>
+  `).join('');
+}
+
+/* ── Helpers ──────────────────────────────────────────────── */
+function formatDate(d) {
+  if (!d) return '—';
+  const [y, m, day] = d.split('-');
+  const months = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  return `${day} ${months[parseInt(m)-1]} ${y}`;
+}
+
+function statusBadge(s) {
+  const map = {
+    confirmed: '<span class="badge badge--green">Confirmada</span>',
+    pending:   '<span class="badge badge--yellow">Pendiente</span>',
+    cancelled: '<span class="badge badge--red">Cancelada</span>',
+  };
+  return map[s] || s;
+}
+</script>
+{% endblock %}

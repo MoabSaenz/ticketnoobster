@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}TicketApp{% endblock %} · Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+<!-- ══ SIDEBAR ══ -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-header">
+    <div class="sidebar-logo">Ticket<span>App</span></div>
+    <div class="sidebar-sub">Panel de administración</div>
+  </div>
+
+  <nav class="sidebar-nav">
+    <a href="/dashboard"  class="nav-item {% if active == 'dashboard' %}active{% endif %}">
+      <i class="ti ti-layout-dashboard"></i> Dashboard
+    </a>
+    <a href="/eventos"    class="nav-item {% if active == 'eventos' %}active{% endif %}">
+      <i class="ti ti-calendar-event"></i> Eventos
+    </a>
+    <a href="/usuarios"   class="nav-item {% if active == 'usuarios' %}active{% endif %}">
+      <i class="ti ti-users"></i> Usuarios
+    </a>
+    <a href="/ordenes"    class="nav-item {% if active == 'ordenes' %}active{% endif %}">
+      <i class="ti ti-receipt"></i> Órdenes
+    </a>
+  </nav>
+
+  <div class="sidebar-footer">
+    <div class="sidebar-user">
+      <div class="user-avatar">{{ user[0] | upper }}</div>
+      <div class="user-info">
+        <div class="user-name">{{ user }}</div>
+        <div class="user-role">Administrador</div>
+      </div>
+    </div>
+    <button class="btn-logout" onclick="logout()" title="Cerrar sesión">
+      <i class="ti ti-logout"></i>
+    </button>
+  </div>
+</aside>
+
+<!-- ══ CONTENIDO PRINCIPAL ══ -->
+<main class="main-content">
+
+  <!-- Topbar móvil -->
+  <div class="topbar">
+    <button class="menu-toggle" onclick="toggleSidebar()">
+      <i class="ti ti-menu-2"></i>
+    </button>
+    <div class="topbar-title">{% block topbar_title %}{% endblock %}</div>
+  </div>
+
+  <!-- Contenido de cada página -->
+  <div class="page-content">
+    {% block content %}{% endblock %}
+  </div>
+
+</main>
+
+<!-- ══ TOAST DE NOTIFICACIONES ══ -->
+<div class="toast" id="toast">
+  <i class="ti ti-check" id="toast-icon"></i>
+  <span id="toast-msg"></span>
+</div>
+
+<!-- ══ MODAL GENÉRICO ══ -->
+<div class="modal-overlay" id="modal-overlay" onclick="closeModal()">
+  <div class="modal" id="modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title"></div>
+      <button class="modal-close" onclick="closeModal()"><i class="ti ti-x"></i></button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-footer" id="modal-footer"></div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

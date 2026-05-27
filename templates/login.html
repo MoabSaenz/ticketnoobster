@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TicketApp · Iniciar sesión</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="login-body">
+
+<div class="login-split">
+
+  <!-- Panel izquierdo decorativo -->
+  <div class="login-left">
+    <div class="login-brand">Ticket<span>App</span></div>
+    <h2 class="login-tagline">Gestiona eventos,<br>boletos y más.</h2>
+    <p class="login-sub">Panel de administración para controlar tu plataforma de venta de tickets.</p>
+
+    <!-- Tarjetas decorativas -->
+    <div class="login-deco">
+      <div class="deco-card">
+        <i class="ti ti-calendar-event"></i>
+        <div>
+          <div class="deco-label">Eventos activos</div>
+          <div class="deco-val">6</div>
+        </div>
+      </div>
+      <div class="deco-card">
+        <i class="ti ti-ticket"></i>
+        <div>
+          <div class="deco-label">Boletos vendidos</div>
+          <div class="deco-val">1,247</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel derecho — formulario -->
+  <div class="login-right">
+    <div class="login-form-wrap">
+      <div class="login-form-title">Iniciar sesión</div>
+      <p class="login-form-sub">Ingresa tus credenciales para acceder al panel</p>
+
+      <!-- Alerta de error -->
+      <div class="login-error" id="login-error" style="display:none"></div>
+
+      <div class="form-group">
+        <label class="form-label">Correo electrónico</label>
+        <div class="input-wrap">
+          <i class="ti ti-mail input-icon"></i>
+          <input type="email" id="email" class="form-input" placeholder="ana@email.com"
+                 value="ana@email.com" autocomplete="email">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Contraseña</label>
+        <div class="input-wrap">
+          <i class="ti ti-lock input-icon"></i>
+          <input type="password" id="password" class="form-input" placeholder="••••••••"
+                 value="demo1234" autocomplete="current-password">
+          <button class="input-toggle" id="toggle-pw" type="button"
+                  onclick="togglePassword()">
+            <i class="ti ti-eye" id="eye-icon"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="login-demo-hint">
+        <i class="ti ti-info-circle"></i>
+        Credenciales demo ya cargadas. Solo presiona "Ingresar".
+      </div>
+
+      <button class="btn-login" id="btn-login" onclick="doLogin()">
+        <span id="btn-login-text">Ingresar</span>
+        <i class="ti ti-arrow-right"></i>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+  /* ── Login ─────────────────────────────────────────── */
+  async function doLogin() {
+    const email    = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const btn      = document.getElementById('btn-login');
+    const btnText  = document.getElementById('btn-login-text');
+    const errBox   = document.getElementById('login-error');
+
+    // Estado de carga
+    btn.disabled = true;
+    btnText.textContent = 'Verificando...';
+    errBox.style.display = 'none';
+
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+
+      if (data.ok) {
+        // Login exitoso → ir al dashboard
+        window.location.href = '/dashboard';
+      } else {
+        errBox.textContent = data.error || 'Error al iniciar sesión';
+        errBox.style.display = 'block';
+        btn.disabled = false;
+        btnText.textContent = 'Ingresar';
+      }
+    } catch (err) {
+      errBox.textContent = 'No se pudo conectar con el servidor';
+      errBox.style.display = 'block';
+      btn.disabled = false;
+      btnText.textContent = 'Ingresar';
+    }
+  }
+
+  /* ── Mostrar/ocultar contraseña ────────────────────── */
+  function togglePassword() {
+    const input = document.getElementById('password');
+    const icon  = document.getElementById('eye-icon');
+    if (input.type === 'password') {
+      input.type = 'text';
+      icon.className = 'ti ti-eye-off';
+    } else {
+      input.type = 'password';
+      icon.className = 'ti ti-eye';
+    }
+  }
+
+  /* ── Enter para enviar ─────────────────────────────── */
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter') doLogin();
+  });
+</script>
+</body>
+</html>

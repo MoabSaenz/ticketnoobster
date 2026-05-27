@@ -1,0 +1,343 @@
+{% extends "base.html" %}
+{% set active = "eventos" %}
+{% block title %}Eventos{% endblock %}
+{% block topbar_title %}Eventos{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Eventos</h1>
+    <p class="page-sub">Crea, edita y elimina eventos</p>
+  </div>
+  <button class="btn-primary" onclick="abrirModalCrear()">
+    <i class="ti ti-plus"></i> Nuevo evento
+  </button>
+</div>
+
+<!-- Filtros -->
+<div class="filter-row">
+  <div class="search-wrap">
+    <i class="ti ti-search search-icon"></i>
+    <input type="text" id="buscar" class="search-input" placeholder="Buscar por título o sede..."
+           oninput="debounce(cargarEventos, 400)()">
+  </div>
+  <select id="filtro-cat" class="select-input" onchange="cargarEventos()">
+    <option value="">Todas las categorías</option>
+  </select>
+</div>
+
+<!-- Tabla de eventos -->
+<div class="card">
+  <table class="data-table" id="tbl-eventos">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Evento</th>
+        <th>Categoría</th>
+        <th>Fecha</th>
+        <th>Sede</th>
+        <th>Disponibles</th>
+        <th>Desde</th>
+        <th>Acciones</th>
+      </tr>
+    </thead>
+    <tbody id="tbody-eventos">
+      <tr><td colspan="8" class="tbl-loading">Cargando eventos...</td></tr>
+    </tbody>
+  </table>
+  <div class="pagination" id="pagination"></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* =============================================================
+   eventos.js — CRUD de eventos
+============================================================= */
+
+let pagActual = 1;
+let categorias = [];
+
+/* ── Al cargar la página ──────────────────────────────────── */
+document.addEventListener('DOMContentLoaded', () => {
+  cargarCategorias();
+  cargarEventos();
+});
+
+/* ── Cargar categorías para el select ─────────────────────── */
+async function cargarCategorias() {
+  const res  = await fetch('/api/categorias');
+  const data = await res.json();
+  categorias = data.categorias;
+
+  const sel = document.getElementById('filtro-cat');
+  categorias.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value       = c.id;
+    opt.textContent = c.name;
+    sel.appendChild(opt);
+  });
+}
+
+/* ── Cargar y renderizar tabla de eventos ──────────────────── */
+async function cargarEventos(pagina = 1) {
+  pagActual = pagina;
+  const buscar = document.getElementById('buscar').value;
+  const cat    = document.getElementById('filtro-cat').value;
+
+  const params = new URLSearchParams({ page: pagina, buscar, categoria: cat });
+  const res    = await fetch(`/api/eventos?${params}`);
+  const data   = await res.json();
+
+  const tbody = document.getElementById('tbody-eventos');
+
+  if (!data.eventos.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="tbl-empty">No hay eventos</td></tr>';
+    document.getElementById('pagination').innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = data.eventos.map(ev => `
+    <tr>
+      <td class="tbl-muted">${ev.id}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:.6rem">
+          <div style="width:32px;height:32px;border-radius:6px;background:${ev.grad};flex-shrink:0"></div>
+          <span class="tbl-name">${ev.title}</span>
+        </div>
+      </td>
+      <td><span class="badge badge--blue">${ev.categoria}</span></td>
+      <td>${formatDate(ev.date)}</td>
+      <td class="tbl-muted">${ev.venue || '—'}</td>
+      <td>${ev.disponibles}</td>
+      <td>$${ev.precio_min.toLocaleString('es-MX')}</td>
+      <td>
+        <div class="action-btns">
+          <button class="btn-action btn-action--edit" onclick="abrirModalEditar(${ev.id})"
+                  title="Editar"><i class="ti ti-pencil"></i></button>
+          <button class="btn-action btn-action--del" onclick="eliminarEvento(${ev.id},'${ev.title.replace(/'/g,"\\'")}')"
+                  title="Eliminar"><i class="ti ti-trash"></i></button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+
+  // Paginación
+  renderPaginacion(data.total, 20, pagina, cargarEventos);
+}
+
+/* ── Formulario de evento (crear / editar) ─────────────────── */
+function formEvento(ev = null) {
+  /* ev es null para crear, o el objeto evento para editar */
+  const catOptions = categorias.map(c =>
+    `<option value="${c.id}" ${ev && ev.category_id == c.id ? 'selected' : ''}>${c.name}</option>`
+  ).join('');
+
+  /* Serializa los ticket_types para edición */
+  const ttRows = ev && ev.ticket_types
+    ? ev.ticket_types.map((tt, i) => ticketTypeRow(i, tt)).join('')
+    : ticketTypeRow(0);
+
+  return `
+    <div class="form-grid">
+      <div class="form-group form-full">
+        <label class="form-label">Título del evento *</label>
+        <input id="f-title" class="form-input" value="${ev ? ev.title : ''}"
+               placeholder="Ej. Noche de Jazz">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Categoría *</label>
+        <select id="f-cat" class="select-input">
+          <option value="">Selecciona...</option>
+          ${catOptions}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Ciudad</label>
+        <input id="f-city" class="form-input" value="${ev ? ev.city : 'Ciudad de México'}"
+               placeholder="Ciudad de México">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Fecha *</label>
+        <input id="f-date" type="date" class="form-input" value="${ev ? ev.date : ''}">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Horario</label>
+        <input id="f-time" class="form-input" value="${ev ? ev.time || '' : ''}"
+               placeholder="Ej. 8:00 PM – 11:00 PM">
+      </div>
+
+      <div class="form-group form-full">
+        <label class="form-label">Sede</label>
+        <input id="f-venue" class="form-input" value="${ev ? ev.venue || '' : ''}"
+               placeholder="Nombre del recinto">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Capacidad total</label>
+        <input id="f-cap" type="number" class="form-input" value="${ev ? ev.capacity : ''}"
+               placeholder="500" min="0">
+      </div>
+
+      <div class="form-group form-full">
+        <label class="form-label">Descripción</label>
+        <textarea id="f-desc" class="form-input form-textarea"
+                  placeholder="Descripción del evento...">${ev ? ev.description || '' : ''}</textarea>
+      </div>
+
+      <div class="form-group form-full">
+        <label class="form-label">Color de fondo (gradient CSS)</label>
+        <input id="f-grad" class="form-input"
+               value="${ev ? ev.grad : 'linear-gradient(135deg,#1a1a1a,#555)'}"
+               placeholder="linear-gradient(135deg,#1a1a1a,#555)">
+      </div>
+    </div>
+
+    <!-- Tipos de boleto -->
+    <div style="margin-top:1.25rem">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
+        <label class="form-label" style="margin:0">Tipos de boleto</label>
+        <button type="button" class="btn-sm" onclick="addTicketRow()">
+          <i class="ti ti-plus"></i> Agregar tipo
+        </button>
+      </div>
+      <div id="ticket-rows">${ttRows}</div>
+    </div>
+  `;
+}
+
+let ttRowCount = 1;
+function ticketTypeRow(idx, tt = null) {
+  return `
+    <div class="tt-row" id="ttrow-${idx}" data-idx="${idx}">
+      <input class="form-input" placeholder="Nombre (Ej. General)"
+             id="tt-name-${idx}" value="${tt ? tt.name : ''}">
+      <input class="form-input" type="number" placeholder="Precio"
+             id="tt-price-${idx}" value="${tt ? tt.price : ''}" min="0">
+      <input class="form-input" type="number" placeholder="Disponibles"
+             id="tt-avail-${idx}" value="${tt ? tt.available : ''}" min="0">
+      <button type="button" class="btn-action btn-action--del"
+              onclick="document.getElementById('ttrow-${idx}').remove()">
+        <i class="ti ti-trash"></i>
+      </button>
+    </div>
+  `;
+}
+
+function addTicketRow() {
+  const container = document.getElementById('ticket-rows');
+  const idx = ttRowCount++;
+  container.insertAdjacentHTML('beforeend', ticketTypeRow(idx));
+}
+
+/* Recoge los ticket_types del formulario */
+function getTicketTypes() {
+  const rows = document.querySelectorAll('#ticket-rows .tt-row');
+  const types = [];
+  rows.forEach(row => {
+    const idx   = row.dataset.idx;
+    const name  = document.getElementById(`tt-name-${idx}`)?.value.trim();
+    const price = parseFloat(document.getElementById(`tt-price-${idx}`)?.value);
+    const avail = parseInt(document.getElementById(`tt-avail-${idx}`)?.value);
+    if (name && !isNaN(price)) {
+      types.push({ name, price, available: isNaN(avail) ? 0 : avail });
+    }
+  });
+  return types;
+}
+
+/* ── Modal: CREAR ──────────────────────────────────────────── */
+function abrirModalCrear() {
+  ttRowCount = 1;
+  openModal('Nuevo evento', formEvento(), `
+    <button class="btn-ghost-modal" onclick="closeModal()">Cancelar</button>
+    <button class="btn-primary" onclick="guardarEvento()">Crear evento</button>
+  `);
+}
+
+/* ── Modal: EDITAR ─────────────────────────────────────────── */
+async function abrirModalEditar(id) {
+  const res  = await fetch(`/api/eventos/${id}`);
+  const data = await res.json();
+  if (!data.ok) { showToast('Error al cargar evento', 'error'); return; }
+
+  ttRowCount = data.evento.ticket_types.length;
+
+  openModal('Editar evento', formEvento(data.evento), `
+    <button class="btn-ghost-modal" onclick="closeModal()">Cancelar</button>
+    <button class="btn-primary" onclick="guardarEvento(${id})">Guardar cambios</button>
+  `);
+}
+
+/* ── Guardar (crear o editar) ──────────────────────────────── */
+async function guardarEvento(id = null) {
+  const title = document.getElementById('f-title').value.trim();
+  const cat   = document.getElementById('f-cat').value;
+  const date  = document.getElementById('f-date').value;
+
+  if (!title || !cat || !date) {
+    showToast('Completa los campos obligatorios (*)', 'error');
+    return;
+  }
+
+  const body = {
+    title,
+    category_id:  parseInt(cat),
+    date,
+    description:  document.getElementById('f-desc').value.trim(),
+    time:         document.getElementById('f-time').value.trim(),
+    venue:        document.getElementById('f-venue').value.trim(),
+    city:         document.getElementById('f-city').value.trim(),
+    capacity:     parseInt(document.getElementById('f-cap').value) || 0,
+    grad:         document.getElementById('f-grad').value.trim(),
+    ticket_types: getTicketTypes(),
+  };
+
+  const url    = id ? `/api/eventos/${id}` : '/api/eventos';
+  const method = id ? 'PUT' : 'POST';
+
+  const res  = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json();
+
+  if (data.ok) {
+    closeModal();
+    showToast(id ? 'Evento actualizado' : 'Evento creado');
+    cargarEventos(pagActual);
+  } else {
+    showToast(data.error || 'Error al guardar', 'error');
+  }
+}
+
+/* ── Eliminar ──────────────────────────────────────────────── */
+function eliminarEvento(id, titulo) {
+  openModal('Eliminar evento',
+    `<p style="color:var(--text2)">¿Estás seguro de eliminar <strong>${titulo}</strong>?
+     Esta acción también eliminará sus tipos de boleto.</p>`,
+    `<button class="btn-ghost-modal" onclick="closeModal()">Cancelar</button>
+     <button class="btn-danger" onclick="confirmarEliminar(${id})">Eliminar</button>`
+  );
+}
+
+async function confirmarEliminar(id) {
+  const res  = await fetch(`/api/eventos/${id}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (data.ok) {
+    closeModal();
+    showToast('Evento eliminado');
+    cargarEventos(pagActual);
+  } else {
+    showToast(data.error || 'Error al eliminar', 'error');
+  }
+}
+</script>
+{% endblock %}

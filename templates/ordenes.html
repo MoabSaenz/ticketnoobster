@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+{% set active = "ordenes" %}
+{% block title %}Órdenes{% endblock %}
+{% block topbar_title %}Órdenes{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Órdenes y boletos</h1>
+    <p class="page-sub">Revisa compras y cancela órdenes</p>
+  </div>
+  <button class="btn-primary" onclick="abrirModalNuevaOrden()">
+    <i class="ti ti-plus"></i> Nueva orden
+  </button>
+</div>
+
+<!-- Filtros -->
+<div class="filter-row">
+  <div class="search-wrap">
+    <i class="ti ti-search search-icon"></i>
+    <input type="text" id="buscar" class="search-input" placeholder="Buscar por usuario o email..."
+           oninput="debounce(cargarOrdenes, 400)()">
+  </div>
+  <select id="filtro-estado" class="select-input" onchange="cargarOrdenes()">
+    <option value="">Todos los estados</option>
+    <option value="confirmed">Confirmadas</option>
+    <option value="pending">Pendientes</option>
+    <option value="cancelled">Canceladas</option>
+  </select>
+</div>
+
+<!-- Tabla de órdenes -->
+<div class="card">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Usuario</th>
+        <th>Boletos</th>
+        <th>Subtotal</th>
+        <th>Cargo</th>
+        <th>Total</th>
+        <th>Pago</th>
+        <th>Estado</th>
+        <th>Fecha</th>
+        <th>Acciones</th>
+      </tr>
+    </thead>
+    <tbody id="tbody-ordenes">
+      <tr><td colspan="10" class="tbl-loading">Cargando órdenes...</td></tr>
+    </tbody>
+  </table>
+  <div class="pagination" id="pagination"></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* =============================================================
+   ordenes.js — visualización y gestión de órdenes
+============================================================= */
+
+let pagActual = 1;
+
+document.addEventListener('DOMContentLoaded', () => cargarOrdenes());
+
+/* ── Cargar tabla ──────────────────────────────────────────── */
+async function cargarOrdenes(pagina = 1) {
+  pagActual = pagina;
+  const buscar = document.getElementById('buscar').value;
+  const estado = document.getElementById('filtro-estado').value;
+  const params = new URLSearchParams({ page: pagina, buscar, estado });
+
+  const res  = await fetch(`/api/ordenes?${params}`);
+  const data = await res.json();
+  const tbody = document.getElementById('tbody-ordenes');
+
+  if (!data.ordenes.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="tbl-empty">No hay órdenes</td></tr>';
+    document.getElementById('pagination').innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = data.ordenes.map(o => {
+    const subtotal = o.total - o.service_fee;
+    return `
+      <tr>
+        <td class="tbl-muted">#${o.id}</td>
+        <td>
+          <div><span class="tbl-name">${o.usuario}</span></div>
+          <div class="tbl-muted" style="font-size:.72rem">${o.email}</div>
+        </td>
+        <td>${o.boletos || 0}</td>
+        <td>$${subtotal.toLocaleString('es-MX')}</td>
+        <td>$${o.service_fee.toLocaleString('es-MX')}</td>
+        <td><strong>$${o.total.toLocaleString('es-MX')}</strong></td>
+        <td>
+          <span class="badge badge--gray">${pagoIcon(o.payment_method)} ${o.payment_method}</span>
+        </td>
+        <td>${statusBadge(o.status)}</td>
+        <td class="tbl-muted">${formatDateTime(o.created_at)}</td>
+        <td>
+          <div class="action-btns">
+            <button class="btn-action btn-action--edit"
+                    onclick="verDetalle(${o.id})" title="Ver detalle">
+              <i class="ti ti-eye"></i>
+            </button>
+            ${o.status !== 'cancelled' ? `
+            <button class="btn-action btn-action--del"
+                    onclick="cancelarOrden(${o.id})" title="Cancelar">
+              <i class="ti ti-ban"></i>
+            </button>` : ''}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  renderPaginacion(data.total, 20, pagina, cargarOrdenes);
+}
+
+/* ── Ver detalle de una orden ──────────────────────────────── */
+async function verDetalle(id) {
+  const res  = await fetch(`/api/ordenes/${id}`);
+  const data = await res.json();
+  if (!data.ok) { showToast('Error al cargar la orden', 'error'); return; }
+  const o = data.orden;
+
+  const itemsHTML = o.items.map(item => `
+    <tr>
+      <td>${item.evento}</td>
+      <td>${item.tipo_boleto}</td>
+      <td>${item.quantity}</td>
+      <td>$${item.unit_price.toLocaleString('es-MX')}</td>
+      <td>$${(item.unit_price * item.quantity).toLocaleString('es-MX')}</td>
+    </tr>
+  `).join('');
+
+  const boletosHTML = o.boletos.length ? o.boletos.map(b => `
+    <div class="folio-chip">
+      <i class="ti ti-ticket"></i>
+      <span>${b.folio}</span>
+      <span class="tbl-muted" style="font-size:.7rem">${b.tipo} · ${b.seat}</span>
+    </div>
+  `).join('') : '<p class="tbl-muted">Sin boletos emitidos</p>';
+
+  openModal(`Orden #${id}`, `
+    <div class="detail-section">
+      <div class="detail-row"><span>Usuario</span><strong>${o.usuario}</strong></div>
+      <div class="detail-row"><span>Email</span><span>${o.email}</span></div>
+      <div class="detail-row"><span>Estado</span>${statusBadge(o.status)}</div>
+      <div class="detail-row"><span>Pago</span><span>${o.payment_method}</span></div>
+      <div class="detail-row"><span>Fecha</span><span>${formatDateTime(o.created_at)}</span></div>
+      <div class="detail-row"><span>Cargo de servicio</span><span>$${o.service_fee.toLocaleString('es-MX')}</span></div>
+      <div class="detail-row"><span>Total</span><strong>$${o.total.toLocaleString('es-MX')}</strong></div>
+    </div>
+
+    <div class="detail-subtitle">Items de la orden</div>
+    <table class="data-table" style="margin-bottom:1.25rem">
+      <thead><tr><th>Evento</th><th>Tipo</th><th>Cant.</th><th>Precio</th><th>Importe</th></tr></thead>
+      <tbody>${itemsHTML}</tbody>
+    </table>
+
+    <div class="detail-subtitle">Boletos emitidos</div>
+    <div class="folios-grid">${boletosHTML}</div>
+  `, `<button class="btn-ghost-modal" onclick="closeModal()">Cerrar</button>`);
+}
+
+/* ── Cancelar orden ────────────────────────────────────────── */
+function cancelarOrden(id) {
+  openModal('Cancelar orden',
+    `<p style="color:var(--text2)">¿Cancelar la orden <strong>#${id}</strong>?
+     Se restaurarán los boletos disponibles.</p>`,
+    `<button class="btn-ghost-modal" onclick="closeModal()">Volver</button>
+     <button class="btn-danger" onclick="confirmarCancelar(${id})">Cancelar orden</button>`
+  );
+}
+
+async function confirmarCancelar(id) {
+  const res  = await fetch(`/api/ordenes/${id}/cancelar`, { method: 'POST' });
+  const data = await res.json();
+  if (data.ok) {
+    closeModal();
+    showToast('Orden cancelada');
+    cargarOrdenes(pagActual);
+  } else {
+    showToast(data.error || 'Error al cancelar', 'error');
+  }
+}
+
+/* ── Modal: nueva orden ────────────────────────────────────── */
+async function abrirModalNuevaOrden() {
+  // Cargamos usuarios y eventos para los selects
+  const [resU, resE] = await Promise.all([
+    fetch('/api/usuarios?per_page=100'),
+    fetch('/api/eventos?per_page=100')
+  ]);
+  const dataU = await resU.json();
+  const dataE = await resE.json();
+
+  const optsU = dataU.usuarios.map(u =>
+    `<option value="${u.id}">${u.name} (${u.email})</option>`
+  ).join('');
+
+  const optsE = dataE.eventos.map(e =>
+    `<option value="${e.id}" data-ev='${JSON.stringify(e)}'>${e.title}</option>`
+  ).join('');
+
+  openModal('Nueva orden', `
+    <div class="form-grid">
+      <div class="form-group form-full">
+        <label class="form-label">Usuario *</label>
+        <select id="o-user" class="select-input">
+          <option value="">Selecciona usuario...</option>
+          ${optsU}
+        </select>
+      </div>
+      <div class="form-group form-full">
+        <label class="form-label">Evento *</label>
+        <select id="o-event" class="select-input" onchange="cargarTiposBoleto()">
+          <option value="">Selecciona evento...</option>
+          ${optsE}
+        </select>
+      </div>
+      <div class="form-group form-full" id="o-tipos-wrap" style="display:none">
+        <label class="form-label">Tipo de boleto</label>
+        <div id="o-tipos"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Método de pago</label>
+        <select id="o-pay" class="select-input">
+          <option value="visa">Visa</option>
+          <option value="paypal">PayPal</option>
+          <option value="efectivo">Efectivo</option>
+        </select>
+      </div>
+    </div>
+  `, `
+    <button class="btn-ghost-modal" onclick="closeModal()">Cancelar</button>
+    <button class="btn-primary" onclick="crearOrden()">Crear orden</button>
+  `);
+}
+
+let tiposBoleto = [];
+
+async function cargarTiposBoleto() {
+  const sel  = document.getElementById('o-event');
+  const id   = sel.value;
+  const wrap = document.getElementById('o-tipos-wrap');
+  if (!id) { wrap.style.display = 'none'; return; }
+
+  const res  = await fetch(`/api/eventos/${id}`);
+  const data = await res.json();
+  tiposBoleto = data.evento.ticket_types || [];
+
+  const html = tiposBoleto.map((tt, i) => `
+    <div class="tt-row">
+      <span class="tbl-name">${tt.name}</span>
+      <span class="tbl-muted">$${tt.price.toLocaleString()} · ${tt.available} disp.</span>
+      <input type="number" id="o-qty-${i}" class="form-input" style="width:80px"
+             min="0" max="${tt.available}" value="0" placeholder="0">
+    </div>
+  `).join('');
+
+  document.getElementById('o-tipos').innerHTML = html;
+  wrap.style.display = 'block';
+}
+
+async function crearOrden() {
+  const userId = document.getElementById('o-user').value;
+  const pay    = document.getElementById('o-pay').value;
+
+  if (!userId) { showToast('Selecciona un usuario', 'error'); return; }
+
+  const items = tiposBoleto
+    .map((tt, i) => ({
+      ticket_type_id: tt.id,
+      quantity: parseInt(document.getElementById(`o-qty-${i}`)?.value || '0')
+    }))
+    .filter(it => it.quantity > 0);
+
+  if (!items.length) { showToast('Agrega al menos un boleto', 'error'); return; }
+
+  const res  = await fetch('/api/ordenes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_id: parseInt(userId), payment_method: pay, items })
+  });
+  const data = await res.json();
+
+  if (data.ok) {
+    closeModal();
+    showToast(`Orden #${data.orden_id} creada · Total $${data.total.toLocaleString('es-MX')}`);
+    cargarOrdenes(pagActual);
+  } else {
+    showToast(data.error || 'Error al crear la orden', 'error');
+  }
+}
+
+/* ── Helpers ──────────────────────────────────────────────── */
+function pagoIcon(m) {
+  const map = { visa: '💳', paypal: '🅿️', efectivo: '💵' };
+  return map[m] || '💳';
+}
+
+function formatDateTime(dt) {
+  if (!dt) return '—';
+  return dt.replace('T', ' ').slice(0, 16);
+}
+</script>
+{% endblock %}

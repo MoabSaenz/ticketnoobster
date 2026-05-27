@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% set active = "usuarios" %}
+{% block title %}Usuarios{% endblock %}
+{% block topbar_title %}Usuarios{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Usuarios</h1>
+    <p class="page-sub">Gestiona las cuentas del sistema</p>
+  </div>
+  <button class="btn-primary" onclick="abrirModalCrear()">
+    <i class="ti ti-user-plus"></i> Nuevo usuario
+  </button>
+</div>
+
+<!-- Búsqueda -->
+<div class="filter-row">
+  <div class="search-wrap">
+    <i class="ti ti-search search-icon"></i>
+    <input type="text" id="buscar" class="search-input" placeholder="Buscar por nombre o email..."
+           oninput="debounce(cargarUsuarios, 400)()">
+  </div>
+</div>
+
+<!-- Tabla de usuarios -->
+<div class="card">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Nombre</th>
+        <th>Email</th>
+        <th>Órdenes</th>
+        <th>Gasto total</th>
+        <th>Registro</th>
+        <th>Acciones</th>
+      </tr>
+    </thead>
+    <tbody id="tbody-usuarios">
+      <tr><td colspan="7" class="tbl-loading">Cargando usuarios...</td></tr>
+    </tbody>
+  </table>
+  <div class="pagination" id="pagination"></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* =============================================================
+   usuarios.js — CRUD de usuarios
+============================================================= */
+
+let pagActual = 1;
+
+document.addEventListener('DOMContentLoaded', () => cargarUsuarios());
+
+/* ── Cargar tabla ──────────────────────────────────────────── */
+async function cargarUsuarios(pagina = 1) {
+  pagActual = pagina;
+  const buscar = document.getElementById('buscar').value;
+  const params = new URLSearchParams({ page: pagina, buscar });
+
+  const res  = await fetch(`/api/usuarios?${params}`);
+  const data = await res.json();
+  const tbody = document.getElementById('tbody-usuarios');
+
+  if (!data.usuarios.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="tbl-empty">No hay usuarios</td></tr>';
+    document.getElementById('pagination').innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = data.usuarios.map(u => `
+    <tr>
+      <td class="tbl-muted">${u.id}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:.6rem">
+          <div class="avatar-mini">${u.name[0].toUpperCase()}</div>
+          <span class="tbl-name">${u.name}</span>
+        </div>
+      </td>
+      <td class="tbl-muted">${u.email}</td>
+      <td>${u.total_ordenes}</td>
+      <td>$${u.gasto_total.toLocaleString('es-MX')}</td>
+      <td>${formatDate(u.created_at)}</td>
+      <td>
+        <div class="action-btns">
+          <button class="btn-action btn-action--edit"
+                  onclick="abrirModalEditar(${u.id},'${u.name.replace(/'/g,"\\'")}','${u.email}')"
+                  title="Editar"><i class="ti ti-pencil"></i></button>
+          <button class="btn-action btn-action--del"
+                  onclick="eliminarUsuario(${u.id},'${u.name.replace(/'/g,"\\'")}')"
+                  title="Eliminar"><i class="ti ti-trash"></i></button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+
+  renderPaginacion(data.total, 20, pagina, cargarUsuarios);
+}
+
+/* ── Formulario ────────────────────────────────────────────── */
+function formUsuario(nombre = '', email = '', esEdicion = false) {
+  return `
+    <div class="form-grid">
+      <div class="form-group form-full">
+        <label class="form-label">Nombre completo *</label>
+        <input id="f-name" class="form-input" value="${nombre}" placeholder="Ej. Ana García">
+      </div>
+      <div class="form-group form-full">
+        <label class="form-label">Correo electrónico *</label>
+        <input id="f-email" type="email" class="form-input" value="${email}"
+               placeholder="correo@ejemplo.com">
+      </div>
+      <div class="form-group form-full">
+        <label class="form-label">${esEdicion ? 'Nueva contraseña (déjala vacía para no cambiar)' : 'Contraseña *'}</label>
+        <input id="f-pass" type="password" class="form-input"
+               placeholder="${esEdicion ? '••••••••' : 'Mínimo 6 caracteres'}">
+      </div>
+    </div>
+  `;
+}
+
+/* ── Modal: CREAR ──────────────────────────────────────────── */
+function abrirModalCrear() {
+  openModal('Nuevo usuario', formUsuario(), `
+    <button class="btn-ghost-modal" onclick="closeModal()">Cancelar</button>
+    <button class="btn-primary" onclick="guardarUsuario()">Crear usuario</button>
+  `);
+}
+
+/* ── Modal: EDITAR ─────────────────────────────────────────── */
+function abrirModalEditar(id, nombre, email) {
+  openModal('Editar usuario', formUsuario(nombre, email, true), `
+    <button class="btn-ghost-modal" onclick="closeModal()">Cancelar</button>
+    <button class="btn-primary" onclick="guardarUsuario(${id})">Guardar cambios</button>
+  `);
+}
+
+/* ── Guardar ───────────────────────────────────────────────── */
+async function guardarUsuario(id = null) {
+  const name  = document.getElementById('f-name').value.trim();
+  const email = document.getElementById('f-email').value.trim();
+  const pass  = document.getElementById('f-pass').value;
+
+  if (!name || !email) {
+    showToast('Nombre y email son obligatorios', 'error'); return;
+  }
+  if (!id && !pass) {
+    showToast('La contraseña es obligatoria para usuarios nuevos', 'error'); return;
+  }
+
+  const body = { name, email };
+  if (pass) body.password = pass;
+
+  const url    = id ? `/api/usuarios/${id}` : '/api/usuarios';
+  const method = id ? 'PUT' : 'POST';
+
+  const res  = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json();
+
+  if (data.ok) {
+    closeModal();
+    showToast(id ? 'Usuario actualizado' : 'Usuario creado');
+    cargarUsuarios(pagActual);
+  } else {
+    showToast(data.error || 'Error al guardar', 'error');
+  }
+}
+
+/* ── Eliminar ──────────────────────────────────────────────── */
+function eliminarUsuario(id, nombre) {
+  openModal('Eliminar usuario',
+    `<p style="color:var(--text2)">¿Eliminar a <strong>${nombre}</strong>?
+     Se eliminarán también sus datos asociados.</p>`,
+    `<button class="btn-ghost-modal" onclick="closeModal()">Cancelar</button>
+     <button class="btn-danger" onclick="confirmarEliminarUsuario(${id})">Eliminar</button>`
+  );
+}
+
+async function confirmarEliminarUsuario(id) {
+  const res  = await fetch(`/api/usuarios/${id}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (data.ok) {
+    closeModal();
+    showToast('Usuario eliminado');
+    cargarUsuarios(pagActual);
+  } else {
+    showToast(data.error || 'Error al eliminar', 'error');
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,13 @@
+# =============================================================
+#  requirements.txt — Dependencias de Python
+#  TicketApp · Sistema de gestión de boletos
+# =============================================================
+#
+#  INSTALACIÓN:
+#  pip install -r requirements.txt
+# =============================================================
+
+flask==3.1.0          # Framework web
+flask-cors==5.0.0     # Permite peticiones entre dominios (por si acaso)
+pymysql==1.1.1        # Conector MySQL puro Python (no requiere cliente MySQL instalado)
+bcrypt==4.2.1         # Hashing de contraseñas (compatible con los hashes ya en la DB)
